@@ -60,8 +60,8 @@ export const EVENT_DEFINITIONS = Object.freeze({
   "dangerous-download": Object.freeze({
     severity: "high",
     defaultAction: "blocked",
-    actions: Object.freeze(["blocked", "paused", "cancelled", "removed"]),
-    detail: "Blocked or cancelled a download carrying a risky filename, URL, MIME type, or browser danger signal."
+    actions: Object.freeze(["blocked", "paused", "cancelled", "removed", "observed", "uncertain"]),
+    detail: "Download signal. Check the recorded action and Chrome downloads for the final state."
   }),
   "external-navigation": Object.freeze({
     severity: "medium",

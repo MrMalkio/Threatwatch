@@ -20,6 +20,7 @@ import { sanitizeEventType, sanitizeLabel } from "./core/sanitizer.js";
 import { registerDownloadMonitor } from "./background/download-monitor.js";
 import { appendEvent, clearEvents } from "./background/events.js";
 import {
+  activeProfile,
   bootstrapTabContexts,
   registerNavigationHandlers,
   rememberTabContext
@@ -156,7 +157,7 @@ function contentEventAllowed(profile, type) {
 async function handleContentEvent(message, sender) {
   const sourceUrl = sender.tab?.url || sender.url || "";
   const config = await readConfig();
-  const profile = findProfileForUrl(config, sourceUrl);
+  const profile = await activeProfile(config, sender.tab?.id, sourceUrl);
   if (!profile) return null;
 
   const type = sanitizeEventType(message.event?.type);
@@ -195,9 +196,9 @@ async function routeMessage(message, sender) {
     case "bridge-init": {
       const config = await readConfig();
       const sourceUrl = sender.tab?.url || sender.url || "";
-      const profile = findProfileForUrl(config, sourceUrl);
-      if (sender.tab?.id != null) {
-        rememberTabContext(sender.tab.id, sourceUrl, config).catch(() => undefined);
+      const profile = await activeProfile(config, sender.tab?.id, sourceUrl);
+      if (profile && sender.frameId === 0 && sender.tab?.id != null) {
+        rememberTabContext(sender.tab.id, sourceUrl, config, profile).catch(() => undefined);
       }
       return {
         active: Boolean(profile),

@@ -1,3 +1,5 @@
+import { trackNavigation, finishNavigation } from "./provenance.js";
+import { sanitizeEventUrl } from "../core/sanitizer.js";
 import { SESSION_KEY_PREFIX } from "../core/constants.js";
 import {
   findProfileForUrl,
@@ -28,17 +30,19 @@ export async function readTabContext(tabId) {
   const key = contextKey(tabId);
   const stored = await chrome.storage.session.get(key);
   const context = stored[key] || null;
+  if (peekTabContext(tabId)) return peekTabContext(tabId);
   if (context) tabContextCache.set(tabId, context);
   return context;
 }
 
-export async function rememberTabContext(tabId, url, config) {
+export async function rememberTabContext(tabId, url, config, inherited = null) {
   if (!Number.isInteger(tabId) || tabId < 0) return;
-  const profile = findProfileForUrl(config, url);
+  const profile = inherited || findProfileForUrl(config, url);
+  if (!profile) return forgetTabContext(tabId);
   const key = contextKey(tabId);
   const context = {
-    url: String(url || ""),
-    profileId: profile?.id || "",
+    url: sanitizeEventUrl(url),
+    profileId: profile.id,
     committedAt: Date.now()
   };
   tabContextCache.set(tabId, context);
@@ -57,12 +61,10 @@ function previousProfile(config, context) {
   return profile?.enabled ? profile : null;
 }
 
-function notifyDownloadBlocked(tabId) {
-  if (!Number.isInteger(tabId) || tabId < 0) return;
-  chrome.tabs.sendMessage(tabId, {
-    type: "download-blocked-notice",
-    eventType: "dangerous-download"
-  }).catch(() => undefined);
+export async function activeProfile(config, tabId, url) {
+  const direct = findProfileForUrl(config, url);
+  const retained = previousProfile(config, await readTabContext(tabId));
+  return retained && getEffectivePolicy(retained).blockExternalNavigation ? retained : direct;
 }
 
 export function registerNavigationHandlers({ readConfig, appendEvent }) {
@@ -70,22 +72,25 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
   handlersRegistered = true;
 
   chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
-    if (details.frameId !== 0 || !isWebUrl(details.url)) return;
+    if (!isWebUrl(details.url)) return;
+    const prior = readTabContext(details.tabId).catch(() => null);
+    trackNavigation(details, prior);
+    if (details.frameId !== 0) return;
 
     try {
       const [config, context] = await Promise.all([
         readConfig(),
-        readTabContext(details.tabId)
+        prior
       ]);
       const profile = previousProfile(config, context);
       if (!profile) return;
 
       const policy = getEffectivePolicy(profile);
       if (policy.blockDownloads && hasRiskyExtension(details.url)) {
-        notifyDownloadBlocked(details.tabId);
+
         await appendEvent({
           type: "dangerous-download",
-          action: "blocked",
+          action: "observed",
           profileId: profile.id,
           sourceUrl: context?.url || "",
           targetUrl: details.url,
@@ -99,7 +104,7 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
 
       await appendEvent({
         type: "external-navigation",
-        action: policy.blockExternalNavigation ? "blocked" : "observed",
+        action: "observed",
         profileId: profile.id,
         sourceUrl: context?.url || "",
         targetUrl: details.url,
@@ -111,7 +116,9 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
     }
   });
 
+  chrome.webNavigation.onErrorOccurred.addListener(finishNavigation);
   chrome.webNavigation.onCommitted.addListener(async (details) => {
+    finishNavigation(details);
     if (details.frameId !== 0) return;
 
     try {
@@ -121,9 +128,12 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
       ]);
       const profile = previousProfile(config, context);
 
-      if (profile) {
-        const policy = getEffectivePolicy(profile);
-        if (policy.blockExternalNavigation && !isAllowedTopLevelUrl(details.url, profile)) {
+      const explicit = ["typed", "auto_bookmark", "keyword", "keyword_generated"].includes(details.transitionType)
+        || details.transitionQualifiers?.some((flag) => ["from_address_bar", "forward_back"].includes(flag));
+      const inherited = !explicit && profile && getEffectivePolicy(profile).blockExternalNavigation
+        && !isAllowedTopLevelUrl(details.url, profile) && (isWebUrl(details.url) || details.url === "about:blank");
+      await rememberTabContext(details.tabId, details.url, config, inherited ? profile : null);
+      if (inherited) {
           await appendEvent({
             type: "escape-committed",
             action: "detected",
@@ -132,10 +142,7 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
             targetUrl: details.url,
             sourceLayer: "navigation"
           });
-        }
       }
-
-      await rememberTabContext(details.tabId, details.url, config);
     } catch {
       // A later bridge initialization or navigation will rebuild the context.
     }
@@ -143,19 +150,25 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
 
   chrome.webNavigation.onCreatedNavigationTarget.addListener(async (details) => {
     try {
-      const sourceTab = await chrome.tabs.get(details.sourceTabId);
+      const sourceTab = await chrome.tabs.get(details.sourceTabId).catch(() => ({}));
       const config = await readConfig();
-      const profile = findProfileForUrl(config, sourceTab.url || "");
+      const profile = await activeProfile(config, details.sourceTabId, sourceTab.url);
       if (!profile || isAllowedTopLevelUrl(details.url, profile)) return;
 
       const policy = getEffectivePolicy(profile);
       if (!policy.logExternalNavigation) return;
 
-      await rememberTabContext(details.tabId, sourceTab.url || "", config);
+      const child = await chrome.tabs.get(details.tabId);
+      const current = child.pendingUrl || child.url;
+      if (current && current !== details.url && current !== "about:blank") return;
+      await rememberTabContext(details.tabId, sourceTab.url, config, profile);
 
       let action = "observed";
       if (policy.blockExternalNavigation) {
         try {
+          const child = await chrome.tabs.get(details.tabId);
+          const current = child.pendingUrl || child.url;
+          if (current && current !== details.url && current !== "about:blank") return;
           await chrome.tabs.remove(details.tabId);
           action = "closed";
         } catch {
@@ -184,5 +197,8 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
 
 export async function bootstrapTabContexts(config) {
   const tabs = await chrome.tabs.query({});
-  await Promise.all(tabs.map((tab) => rememberTabContext(tab.id, tab.url || "", config)));
+  await Promise.all(tabs.map(async (tab) => {
+    const previous = await readTabContext(tab.id);
+    if (!previous && findProfileForUrl(config, tab.url)) await rememberTabContext(tab.id, tab.url, config);
+  }));
 }

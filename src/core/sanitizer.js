@@ -12,7 +12,7 @@ export function sanitizeEventUrl(input) {
       parsed.password = "";
       parsed.search = "";
       parsed.hash = "";
-      return `${parsed.origin}${parsed.pathname}`.slice(0, 500);
+      return parsed.origin;
     }
 
     return parsed.protocol.slice(0, 32);

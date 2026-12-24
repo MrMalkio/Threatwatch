@@ -45,12 +45,12 @@ test("mode policy keeps Strict-only defenses out of Normal", () => {
 test("event URL sanitization never falls back to caller input", () => {
   assert.equal(
     sanitizeEventUrl("https://user:pass@example.com/path?q=secret#token"),
-    "https://example.com/path"
+    "https://example.com"
   );
   assert.equal(sanitizeEventUrl("mailto:person@example.com?subject=secret"), "mailto:");
   assert.equal(sanitizeEventUrl("javascript:alert(document.cookie)"), "javascript:");
   assert.equal(sanitizeEventUrl("not a url?token=secret#fragment"), "[invalid-url]");
-  assert.equal(sanitizeEventUrl("\u0000https://example.com/a?x=1#y"), "https://example.com/a");
+  assert.equal(sanitizeEventUrl("\u0000https://example.com/a?x=1#y"), "https://example.com");
 });
 
 test("domain normalization is canonical and subdomain matching is explicit", () => {
