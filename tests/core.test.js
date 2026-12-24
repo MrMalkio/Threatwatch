@@ -54,7 +54,7 @@ test("event URL sanitization never falls back to caller input", () => {
 });
 
 test("domain normalization is canonical and subdomain matching is explicit", () => {
-  assert.equal(normalizeDomain("HTTPS://WWW.Example.com./path"), "example.com");
+  assert.equal(normalizeDomain("HTTPS://WWW.Example.com./path"), "www.example.com");
   assert.equal(normalizeDomain("https://user:pass@example.com"), "");
   assert.equal(matchesDomain("cdn.example.com", "example.com"), true);
   assert.equal(matchesDomain("badexample.com", "example.com"), false);
@@ -65,7 +65,7 @@ test("duplicate profiles are merged without duplicate domains or IDs", () => {
     profiles: [
       {
         id: "same-id",
-        domain: "www.example.com",
+        domain: "EXAMPLE.com.",
         mode: "normal",
         allowedTopLevelDomains: ["example.com", "a.example"]
       },
@@ -185,4 +185,26 @@ test("content-disposition patterns include every risky extension", async () => {
   for (const extension of RISKY_EXTENSIONS) {
     assert.ok(patterns.includes(`*filename*${extension}*`), `missing ${extension}`);
   }
+});
+
+test("public suffix, private tenant, IDN and exact host boundaries", async () => {
+  const { publicHostname } = await import("../src/core/domain.js");
+  for (const value of ["co.uk", "github.io", "localhost", "127.0.0.1", "[::1]", "192.168.2.1", "site.local", "a.com/private", "a.com:443"]) {
+    assert.equal(publicHostname(value), "", value);
+  }
+  assert.equal(publicHostname("WWW.Bücher.de."), "www.xn--bcher-kva.de");
+  assert.equal(publicHostname("example.github.io"), "example.github.io");
+});
+
+test("older nested profiles prefer enabled stricter policy and new overlaps are rejected", async () => {
+  const { assertUniqueProfileDomain } = await import("../src/core/profiles.js");
+  const profiles = [createProfile("video.example.com", {mode:"normal"}), createProfile("example.com")];
+  assert.equal(findProfileForUrl({profiles}, "https://video.example.com").mode, "strict");
+  assert.throws(() => assertUniqueProfileDomain({profiles}, "other.example.com"));
+});
+
+test("expanded resource types stay scoped to user blocked domains", () => {
+  const [rule] = buildDynamicRules({profiles:[], blockedDomains:["blocked.example"]});
+  for (const type of ["image","font","websocket","ping"]) assert.ok(rule.condition.resourceTypes.includes(type));
+  assert.deepEqual(rule.condition.requestDomains, ["blocked.example"]);
 });

@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from "./constants.js";
-import { normalizeDomain, uniqueDomains } from "./domain.js";
+import { matchesDomain, normalizeDomain, uniqueDomains } from "./domain.js";
 import { normalizeMode, strongerMode } from "./policy.js";
 import { sanitizeLabel } from "./sanitizer.js";
 
@@ -125,9 +125,9 @@ export function assertUniqueProfileDomain(config, domainInput, excludedProfileId
   if (!domain) throw new Error("A valid domain is required.");
 
   const duplicate = config.profiles.find(
-    (profile) => profile.domain === domain && profile.id !== excludedProfileId
+    (profile) => profile.id !== excludedProfileId && (matchesDomain(profile.domain, domain) || matchesDomain(domain, profile.domain))
   );
-  if (duplicate) throw new Error(`A profile already exists for ${domain}.`);
+  if (duplicate) throw new Error(`This overlaps the profile for ${duplicate.domain}.`);
   return domain;
 }
 

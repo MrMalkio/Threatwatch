@@ -122,8 +122,14 @@ async function syncContentSettings(previousConfig, nextConfig, options = {}) {
 
   if (onlyAddsProtection) {
     const additions = nextEntries.filter((entry) => !previousKeys.has(contentSettingKey(entry)));
-    await applyContentSettingEntries(additions);
-    return;
+    try {
+      await applyContentSettingEntries(additions);
+      return;
+    } catch (error) {
+      await clearManagedContentSettings();
+      await applyContentSettingEntries(previousEntries);
+      throw error;
+    }
   }
 
   try {
@@ -141,14 +147,21 @@ async function syncContentSettings(previousConfig, nextConfig, options = {}) {
 }
 
 export async function prepareProtectionUpdate(previousConfig, nextConfig) {
-  const cleanupStaleScripts = await ensureRegisteredScripts(nextConfig);
+  let cleanupStaleScripts;
   let dynamicRulesChanged = false;
 
   try {
+    cleanupStaleScripts = await ensureRegisteredScripts(nextConfig);
     await syncDynamicRules(nextConfig);
     dynamicRulesChanged = true;
     await syncContentSettings(previousConfig, nextConfig);
   } catch (error) {
+    try {
+      const undoScripts = await ensureRegisteredScripts(previousConfig);
+      await undoScripts();
+    } catch {
+      // Keep trying independent rollback steps.
+    }
     if (dynamicRulesChanged) {
       try {
         await syncDynamicRules(previousConfig);

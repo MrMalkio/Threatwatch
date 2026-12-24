@@ -144,9 +144,9 @@ export function buildDynamicRules(config) {
         resourceTypes: [
           "main_frame",
           "sub_frame",
-          "script",
+          "script", "image", "font", "ping", "websocket", "stylesheet", "media",
+          "webtransport", "csp_report",
           "xmlhttprequest",
-          "media",
           "object",
           "other"
         ]
