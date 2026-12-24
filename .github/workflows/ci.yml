@@ -17,3 +17,34 @@ jobs:
         with:
           node-version: 22
       - run: npm run check
+
+  browser-smoke:
+    # One bounded review run. No reruns, private repositories, or fork branches.
+    if: >-
+      github.repository == 'MrMalkio/Threatwatch' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.pull_request.number == 21 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'fix/private-beta-readiness' &&
+      github.event.before == 'f830413e88b5883b4bcab94a9990451df6dc2665' &&
+      github.run_attempt == '1'
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - name: Require standard hosted environment
+        if: runner.environment != 'github-hosted'
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser tooling
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/tw" --ignore-scripts --no-audit --no-fund playwright@1.59.1
+          node "$env:RUNNER_TEMP/tw/node_modules/playwright/cli.js" install chromium --no-shell
+      - name: Exercise sandboxed Chromium against loopback
+        run: |
+          $env:NODE_PATH = "$env:RUNNER_TEMP/tw/node_modules"
+          node tools/browser-smoke.mjs
