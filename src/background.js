@@ -1,3 +1,4 @@
+import { addPreset, presetCatalog } from "./core/presets.js";
 import { reports } from "./background/reports.js";
 import {
   CONTENT_EVENT_TYPES,
@@ -186,7 +187,7 @@ async function getStateSnapshot() {
     readEventStore(),
     readRuntimeState()
   ]);
-  return { config, events: eventStore.items, eventRevision: eventStore.revision, runtime };
+  return { config, catalog: presetCatalog(config), events: eventStore.items, eventRevision: eventStore.revision, runtime };
 }
 
 async function routeMessage(message, sender) {
@@ -244,6 +245,9 @@ async function routeMessage(message, sender) {
       const events = profile ? eventStore.items.filter((event) => event.profileId === profile.id) : [];
       return { profile, inherited: profile?.id !== configured?.id, eventCount: events.length, recentEvents: events.slice(0, 8), runtime };
     }
+
+    case "preset.add":
+      return { config: await mutateConfig(draft => addPreset(draft, message.domain, message.version)) };
 
     case "profile.create": {
       const config = await mutateConfig((draft) => {

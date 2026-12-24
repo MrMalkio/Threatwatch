@@ -48,3 +48,9 @@ The advisory test signs exact canonical UTF-8 bytes in fixed property order. Rej
 The proposed external budget is zero until approved. Free local protection and basic warnings remain independent of paid status. Future paid options could cover sync, team management and exports. None are enabled. Do not publish site lists, replacements, outbound streaming links or claims of verified safety. Review the current store policies, update hosted disclosures for the candidate build and obtain legal approval before distribution.
 
 Build twice from a reviewed clean commit with python3 tools/package.py followed by a new output path on each run. Compare SHA-256, inspect the archive and test the unpacked contents. Only manifest, license and runtime files belong in the unsigned archive. Keep staging, capped beta and stable channels separate. Record commit, version, hashes and signers. If a release regresses, pause rollout and repackage the last reviewed source with a higher version after checking storage compatibility. Do not silently reset user settings.
+
+## Offline preset catalog v1
+
+Open Watchlist → Protection presets to see the bundled settings and their source. The two original Strict defaults have no verification date. The label refers to protection policy review. No entry certifies site safety. The catalog has no outbound links or remote data source.
+
+Clean installs still use the separately defined defaults. Startup always prefers an existing or migrated configuration, including an empty watchlist. Updating the catalog never adds a profile, reactivates a paused profile or overwrites a custom policy. Add creates one local copy after the worker rechecks version and domain overlap. Removed entries may be deliberately added again. Retired presets cannot be added. Future additions require the profile review workflow above and separate approval for any change to clean-install defaults.
