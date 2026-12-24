@@ -30,6 +30,7 @@ export async function readTabContext(tabId) {
   const key = contextKey(tabId);
   const stored = await chrome.storage.session.get(key);
   const context = stored[key] || null;
+  if (context) context.url = sanitizeEventUrl(context.url);
   if (peekTabContext(tabId)) return peekTabContext(tabId);
   if (context) tabContextCache.set(tabId, context);
   return context;
@@ -134,14 +135,14 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
         && !isAllowedTopLevelUrl(details.url, profile) && (isWebUrl(details.url) || details.url === "about:blank");
       await rememberTabContext(details.tabId, details.url, config, inherited ? profile : null);
       if (inherited) {
-          await appendEvent({
-            type: "escape-committed",
-            action: "detected",
-            profileId: profile.id,
-            sourceUrl: context?.url || "",
-            targetUrl: details.url,
-            sourceLayer: "navigation"
-          });
+        await appendEvent({
+          type: "escape-committed",
+          action: "detected",
+          profileId: profile.id,
+          sourceUrl: context?.url || "",
+          targetUrl: details.url,
+          sourceLayer: "navigation"
+        });
       }
     } catch {
       // A later bridge initialization or navigation will rebuild the context.
@@ -150,9 +151,15 @@ export function registerNavigationHandlers({ readConfig, appendEvent }) {
 
   chrome.webNavigation.onCreatedNavigationTarget.addListener(async (details) => {
     try {
-      const sourceTab = await chrome.tabs.get(details.sourceTabId).catch(() => ({}));
-      const config = await readConfig();
-      const profile = await activeProfile(config, details.sourceTabId, sourceTab.url);
+      const source = Promise.all([
+        chrome.tabs.get(details.sourceTabId).catch(() => ({})), readConfig(), readTabContext(details.sourceTabId)
+      ]).then(([sourceTab, config, context]) => {
+        const profile = previousProfile(config, context) || findProfileForUrl(config, sourceTab.url);
+        return {sourceTab, config, profile};
+      });
+      trackNavigation({...details, frameId:0}, source.then(({profile,sourceTab}) => profile
+        ? {profileId:profile.id, url:sanitizeEventUrl(sourceTab.url)} : null).catch(() => null));
+      const {sourceTab, config, profile} = await source;
       if (!profile || isAllowedTopLevelUrl(details.url, profile)) return;
 
       const policy = getEffectivePolicy(profile);

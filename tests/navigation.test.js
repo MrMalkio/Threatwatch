@@ -88,3 +88,17 @@ test("an interrupted item with residual file remains uncertain", async () => {
   await download(5, target, {referrer:origin});
   assert.equal(events.at(-1).action, "uncertain");
 });
+
+test("two simultaneous downloads competing for a single navigation both abstain", async () => {
+  await web.onCommitted.fire(details(origin, 10));
+  await web.onBeforeNavigate.fire(details(target + "/shared", 10));
+  await Promise.all([download(7,target+"/shared"),download(8,target+"/shared")]);
+  assert.ok(!cancelled.some(id => [7,8].includes(id)));
+});
+
+test("a closed child can still supply short-lived provenance", async () => {
+  await web.onCreatedNavigationTarget.fire({sourceTabId:1,tabId:9,url:target+"/child"});
+  chrome.tabs.onRemoved.fire(9);
+  await download(9,target+"/child");
+  assert.ok(cancelled.includes(9));
+});
