@@ -30,7 +30,7 @@ global.chrome = {
   storage:{local:area, session:area, onChanged:hook()},
   contentSettings:{notifications:setting,popups:setting,automaticDownloads:setting},
   scripting:{getRegisteredContentScripts:async () => scripts, registerContentScripts:async items => scripts.push(...items)},
-  declarativeNetRequest:{getDynamicRules:async () => [], updateDynamicRules:async () => {}}
+  declarativeNetRequest:{isRegexSupported:async () => ({isSupported:true}), getDynamicRules:async () => [], updateDynamicRules:async () => {}}
 };
 await import("../src/background.js");
 await import("../src/ui/popup.js");

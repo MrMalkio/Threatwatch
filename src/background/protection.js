@@ -58,7 +58,24 @@ async function ensureRegisteredScripts(config) {
   };
 }
 
-async function syncDynamicRules(config) {
+async function validatedRules(config) {
+  const rules = buildDynamicRules(config);
+  const checked = new Set();
+  for (const { id, condition } of rules) {
+    const { regexFilter: regex, isUrlFilterCaseSensitive: isCaseSensitive } = condition;
+    if (!regex) continue;
+    const key = JSON.stringify([regex, isCaseSensitive]);
+    if (checked.has(key)) continue;
+    const result = await chrome.declarativeNetRequest.isRegexSupported({
+      regex, isCaseSensitive, requireCapturing: false
+    });
+    if (!result.isSupported) throw new Error(`Unsupported download filter ${id} (${result.reason || "unknown"}).`);
+    checked.add(key);
+  }
+  return rules;
+}
+
+async function syncDynamicRules(addRules) {
   const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
   const removeRuleIds = existingRules
     .map((rule) => rule.id)
@@ -66,7 +83,7 @@ async function syncDynamicRules(config) {
 
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds,
-    addRules: buildDynamicRules(config)
+    addRules
   });
 }
 
@@ -147,12 +164,13 @@ async function syncContentSettings(previousConfig, nextConfig, options = {}) {
 }
 
 export async function prepareProtectionUpdate(previousConfig, nextConfig) {
+  const rules = await validatedRules(nextConfig);
   let cleanupStaleScripts;
   let dynamicRulesChanged = false;
 
   try {
     cleanupStaleScripts = await ensureRegisteredScripts(nextConfig);
-    await syncDynamicRules(nextConfig);
+    await syncDynamicRules(rules);
     dynamicRulesChanged = true;
     await syncContentSettings(previousConfig, nextConfig);
   } catch (error) {
@@ -164,7 +182,7 @@ export async function prepareProtectionUpdate(previousConfig, nextConfig) {
     }
     if (dynamicRulesChanged) {
       try {
-        await syncDynamicRules(previousConfig);
+        await syncDynamicRules(buildDynamicRules(previousConfig));
       } catch {
         // Runtime health captures the rollback failure.
       }
@@ -176,8 +194,9 @@ export async function prepareProtectionUpdate(previousConfig, nextConfig) {
 }
 
 export async function reconcileProtection(config) {
+  const rules = await validatedRules(config);
   const cleanupStaleScripts = await ensureRegisteredScripts(config);
-  await syncDynamicRules(config);
+  await syncDynamicRules(rules);
   await syncContentSettings(null, config, { startup: true });
   await cleanupStaleScripts();
 }

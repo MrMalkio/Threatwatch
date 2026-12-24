@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { findProfileForUrl, normalizeDomain, matchesDomain } from "../src/core/domain.js";
+import { RISKY_EXTENSIONS } from "../src/core/constants.js";
 import { getEffectivePolicy } from "../src/core/policy.js";
 import {
   createDefaultConfig,
@@ -10,7 +11,7 @@ import {
 } from "../src/core/profiles.js";
 import {
   buildRiskyContentDispositionPatterns,
-  buildRiskyDownloadRegex,
+  buildRiskyDownloadRegexes,
   browserMarkedDownloadDangerous,
   classifyDownloadCandidate,
   hasRiskyExtension,
@@ -125,7 +126,7 @@ test("Normal profiles receive neither external-navigation nor download DNR rules
   });
   const rules = buildDynamicRules(config);
 
-  assert.equal(rules.length, 6);
+  assert.equal(rules.length, 4 + 2 * buildRiskyDownloadRegexes().length);
   assert.ok(rules.every((rule) => (
     rule.condition.initiatorDomains?.[0] === "strict.example" ||
     rule.condition.topDomains?.[0] === "strict.example"
@@ -140,12 +141,13 @@ test("risky extension matching handles query strings and encoded suffixes", () =
 });
 
 test("pre-request download regex catches executable, script, archive, and encoded paths", () => {
-  const regex = new RegExp(buildRiskyDownloadRegex(), "i");
-  assert.equal(regex.test("https://bad.example/file.exe"), true);
-  assert.equal(regex.test("https://bad.example/file%2Eps1?x=1"), true);
-  assert.equal(regex.test("https://bad.example/file%252Eps1?x=1"), true);
-  assert.equal(regex.test("https://bad.example/archive.zip#x"), true);
-  assert.equal(regex.test("https://bad.example/video.mp4"), false);
+  const patterns = buildRiskyDownloadRegexes().map(pattern => new RegExp(pattern, "i"));
+  const matches = url => patterns.some(regex => regex.test(url));
+  assert.equal(matches("https://bad.example/file.exe"), true);
+  assert.equal(matches("https://bad.example/file%2Eps1?x=1"), true);
+  assert.equal(matches("https://bad.example/file%252Eps1?x=1"), true);
+  assert.equal(matches("https://bad.example/archive.zip#x"), true);
+  assert.equal(matches("https://bad.example/video.mp4"), false);
 });
 
 test("response-header rules cover attachment filenames and dangerous MIME types", () => {
@@ -207,4 +209,37 @@ test("expanded resource types stay scoped to user blocked domains", () => {
   const [rule] = buildDynamicRules({profiles:[], blockedDomains:["blocked.example"]});
   for (const type of ["image","font","websocket","ping"]) assert.ok(rule.condition.resourceTypes.includes(type));
   assert.deepEqual(rule.condition.requestDomains, ["blocked.example"]);
+});
+
+test("every download filter preserves exact extension, boundary and resource coverage", () => {
+  const rules = buildDynamicRules(createDefaultConfig());
+  const filters = rules.filter(rule => rule.condition.regexFilter);
+  const patterns = buildRiskyDownloadRegexes();
+  assert.ok(patterns.length > 1);
+  assert.equal(new Set(rules.map(rule => rule.id)).size, rules.length);
+  for (const pattern of patterns) {
+    const copies = filters.filter(rule => rule.condition.regexFilter === pattern);
+    assert.equal(copies.length, 4);
+    for (const { condition, priority, action } of copies) {
+      assert.equal(action.type, "block");
+      assert.equal(priority, condition.topDomains ? 39 : 40);
+      assert.equal(condition.isUrlFilterCaseSensitive, false);
+      assert.deepEqual(condition.resourceTypes, ["main_frame","sub_frame","xmlhttprequest","object","other"]);
+    }
+    assert.ok(RISKY_EXTENSIONS.some(extension => new RegExp(pattern, "i").test("file" + extension)));
+  }
+  const compiled = patterns.map(pattern => new RegExp(pattern, "i"));
+  const ends = ["", "/", "?", "&", "#", ";", "%00", "%2F", "%3f", "%23", "%26", "%3b", "%5c",
+    "%2500", "%252f", "%253F", "%2523", "%2526", "%253b", "%255c"];
+  for (const ext of RISKY_EXTENSIONS) {
+    for (const dot of [".", "%2E", "%252e"]) {
+      const base = "https://fixture.test/file" + dot + ext.slice(1).toUpperCase();
+      for (const end of ends) {
+        assert.equal(compiled.filter(regex => regex.test(base + end)).length, 1, base + end);
+      }
+      for (const end of ["x", ".txt", "%20", "%25252f", ":", "-"]) {
+        assert.equal(compiled.some(regex => regex.test(base + end)), RISKY_EXTENSIONS.includes(ext + end), base + end);
+      }
+    }
+  }
 });

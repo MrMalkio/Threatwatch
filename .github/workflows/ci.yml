@@ -26,7 +26,7 @@ jobs:
       github.event.pull_request.number == 21 &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'fix/private-beta-readiness' &&
-      github.event.before == 'f830413e88b5883b4bcab94a9990451df6dc2665' &&
+      github.event.before == '511eadf25f562592e67f292d5ac99a379f9750c0' &&
       github.run_attempt == '1'
     runs-on: windows-latest
     timeout-minutes: 6

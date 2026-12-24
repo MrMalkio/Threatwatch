@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { buildDynamicRules } from "../src/core/rules.js";
+import { createDefaultConfig, createProfile } from "../src/core/profiles.js";
 import { readFile, readdir, mkdtemp, copyFile, cp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -43,6 +45,22 @@ try {
   assert.ok(!command.arguments.some(arg => /^--(no-sandbox|disable-web-security|disable-setuid-sandbox)/.test(arg)));
   console.log("Sandbox-enabled launch", (await session.send("Browser.getVersion")).product);
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+  const expected = createDefaultConfig();
+  expected.profiles.push(createProfile(watched, {mode:"strict"}));
+  const emitted = buildDynamicRules(expected).filter(rule => rule.condition.regexFilter);
+  assert.ok(emitted.length > 0);
+  const unsupported = await worker.evaluate(async rules => {
+    const failures = [];
+    for (const { id, condition } of rules) {
+      const result = await chrome.declarativeNetRequest.isRegexSupported({
+        regex:condition.regexFilter, isCaseSensitive:condition.isUrlFilterCaseSensitive, requireCapturing:false
+      });
+      if (!result.isSupported) failures.push({id, reason:result.reason});
+    }
+    return failures;
+  }, emitted);
+  assert.deepEqual(unsupported, []);
+  console.log("Chrome validated all", emitted.length, "emitted regex rules");
   const site = context.pages()[0];
   await site.goto(origin(watched) + "/private?fixture=1");
   await site.bringToFront();
@@ -76,6 +94,11 @@ try {
   assert.equal(await popup.textContent("#message"), "");
   const health = await popup.textContent("#health");
   console.log("Rule sync", health);
+  const installed = await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+  const patterns = rules => rules.filter(rule => rule.condition.regexFilter)
+    .map(rule => [rule.id, rule.condition.regexFilter]).sort((a,b) => a[0]-b[0]);
+  assert.deepEqual(patterns(installed), patterns(emitted));
+  console.log("Activated regex rules match candidate");
   await site.reload();
   const control = await context.newPage();
   await control.goto(origin(ordinary));
