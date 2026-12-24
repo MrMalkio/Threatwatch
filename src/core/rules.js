@@ -12,7 +12,7 @@ import { getEffectivePolicy } from "./policy.js";
 import { assertProfileIntegrity } from "./profiles.js";
 import {
   buildRiskyContentDispositionPatterns,
-  buildRiskyDownloadRegex
+  buildRiskyDownloadRegexes
 } from "./risk.js";
 
 const DOWNLOAD_RESOURCE_TYPES = Object.freeze([
@@ -109,17 +109,13 @@ export function buildDynamicRules(config) {
     }
 
     if (policy.blockDownloads) {
-      nextRuleId = addProtectedContextRulePair(
-        rules,
-        nextRuleId,
-        profile,
-        40,
-        {
-          regexFilter: buildRiskyDownloadRegex(),
+      for (const regexFilter of buildRiskyDownloadRegexes()) {
+        nextRuleId = addProtectedContextRulePair(rules, nextRuleId, profile, 40, {
+          regexFilter,
           isUrlFilterCaseSensitive: false,
           resourceTypes: DOWNLOAD_RESOURCE_TYPES
-        }
-      );
+        });
+      }
 
       nextRuleId = addProtectedContextRulePair(
         rules,
@@ -144,9 +140,9 @@ export function buildDynamicRules(config) {
         resourceTypes: [
           "main_frame",
           "sub_frame",
-          "script",
+          "script", "image", "font", "ping", "websocket", "stylesheet", "media",
+          "webtransport", "csp_report",
           "xmlhttprequest",
-          "media",
           "object",
           "other"
         ]

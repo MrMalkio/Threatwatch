@@ -1,3 +1,4 @@
+import { setupReports } from "./reports.js";
 const elements = {
   health: document.querySelector("#health"),
   domain: document.querySelector("#domain"),
@@ -20,6 +21,7 @@ const elements = {
 
 let activeTab;
 let status;
+let reporting;
 
 async function send(type, payload = {}) {
   const response = await chrome.runtime.sendMessage({ type, ...payload });
@@ -50,13 +52,15 @@ async function load() {
     setMessage("");
     [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab?.url || !/^https?:/i.test(activeTab.url)) {
+      reporting ||= setupReports("", send);
       throw new Error("Threatwatch can protect HTTP and HTTPS pages.");
     }
 
     const parsed = new URL(activeTab.url);
     elements.domain.textContent = parsed.hostname;
     elements.unprotectedAvatar.textContent = initials(parsed.hostname);
-    status = await send("url.status", { url: activeTab.url });
+    status = await send("url.status", { url: parsed.origin, tabId: activeTab.id });
+    reporting ||= setupReports(parsed.hostname, send);
     render();
   } catch (error) {
     setMessage(error.message);
@@ -80,7 +84,7 @@ function render() {
     elements.enabled.checked = profile.enabled;
     elements.mode.value = profile.mode;
     elements.eventCount.textContent = String(status.eventCount || 0);
-    elements.profileState.textContent = profile.enabled ? "Under watch" : "Watch paused";
+    elements.profileState.textContent = profile.enabled ? (status.inherited ? "Retained after exit" : "Configured") : "Watch paused";
     elements.profileState.className = `popup-state-label${profile.enabled ? "" : " off-watch"}`;
   }
 
@@ -92,9 +96,9 @@ function render() {
     screen.className = "empty-screen";
     screen.setAttribute("aria-hidden", "true");
     const title = document.createElement("strong");
-    title.textContent = "No catches on this channel";
+    title.textContent = "No recent events";
     const note = document.createElement("span");
-    note.textContent = "Threatwatch will show recent interventions here.";
+    note.textContent = "Threatwatch will show recent signals here.";
     empty.append(screen, title, note);
     elements.events.appendChild(empty);
     return;
@@ -109,10 +113,41 @@ function render() {
 
     const target = document.createElement("div");
     target.className = "muted small";
-    target.textContent = threatEvent.targetUrl ||
-      new Date(threatEvent.timestamp).toLocaleString();
+    target.textContent = [
+      threatEvent.sourceLayer, threatEvent.severity, new Date(threatEvent.timestamp).toLocaleString(),
+      threatEvent.sourceUrl, threatEvent.targetUrl, threatEvent.detail
+    ].filter(Boolean).join(" · ");
 
     item.append(title, target);
+    if (threatEvent.sourceUrl === new URL(activeTab.url).origin) {
+      const button = document.createElement("button");
+      button.className = "button ghost small-button";
+      button.textContent = "Report false positive";
+      button.onclick = () => reporting.falsePositive(threatEvent.type);
+      item.append(button);
+      if (threatEvent.type === "click-overlay" && threatEvent.sourceLayer === "content") {
+        const once = document.createElement("button");
+        once.className = "button ghost small-button";
+        once.textContent = "Allow one overlay click · 10 seconds";
+        let undo = false;
+        once.onclick = async () => {
+          if (!undo && !confirm("An invisible overlay may redirect your click. Allow one click on this element for up to ten seconds?")) return;
+          once.disabled = true;
+          const result = await chrome.tabs.sendMessage(activeTab.id, {
+            type:"overlay-once", id:threatEvent.id, undo
+          }, {frameId:0}).catch(() => null);
+          if (!result?.ok || undo) {
+            once.textContent = result?.ok ? "Undo complete" : "Overlay unavailable";
+            return;
+          }
+          undo = true;
+          once.disabled = false;
+          once.textContent = "Undo · expires " + new Date(result.until).toLocaleTimeString();
+          setTimeout(() => { once.disabled = true; once.textContent = "Expired"; }, 10000);
+        };
+        item.append(once);
+      }
+    }
     elements.events.appendChild(item);
   }
 }

@@ -73,6 +73,7 @@ export async function initializeStorage() {
   if (initializationPromise) return initializationPromise;
 
   initializationPromise = (async () => {
+    await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
     const stored = await chrome.storage.local.get([
       STORAGE_KEYS.config,
       STORAGE_KEYS.events,
@@ -106,9 +107,9 @@ export async function initializeStorage() {
       [STORAGE_KEYS.runtime]: runtime
     };
 
-    if (legacy && !stored[STORAGE_KEYS.legacyBackup]) {
-      writes[STORAGE_KEYS.legacyBackup] = legacy;
-    }
+    const backup = stored[STORAGE_KEYS.legacyBackup] || legacy;
+    if (backup) writes[STORAGE_KEYS.legacyBackup] = { ...backup, events: normalizeStoredEvents(backup.events) };
+    if (legacy) writes[STORAGE_KEYS.legacy] = { ...legacy, events: normalizeStoredEvents(legacy.events) };
 
     await chrome.storage.local.set(writes);
     return { config: clone(config), events: clone(events), runtime: clone(runtime) };

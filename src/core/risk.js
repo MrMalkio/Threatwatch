@@ -76,13 +76,17 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function buildRiskyDownloadRegex() {
-  const extensions = RISKY_EXTENSIONS
-    .map((extension) => extension.replace(/^\./, ""))
-    .map(escapeRegex)
-    .sort((left, right) => right.length - left.length);
-
-  return `(?:\\.|%2e|%252e)(?:${extensions.join("|")})(?:$|[/?&#;]|%00|%2f|%3f|%23|%26|%3b|%5c|%2500|%252f|%253f|%2523|%2526|%253b|%255c)`;
+// Chrome limits compiled regex memory. Keep the same boundaries around each
+// subset, then check support in Chrome before changing the active rules.
+export function buildRiskyDownloadRegexes() {
+  const extensions = RISKY_EXTENSIONS.map(extension => escapeRegex(extension.slice(1))).sort();
+  const patterns = [];
+  const groupSize = 8;
+  for (let index = 0; index < extensions.length; index += groupSize) {
+    const group = extensions.slice(index, index + groupSize).join("|");
+    patterns.push(`(?:\\.|%(?:25)?2e)(?:${group})(?:$|[/?&#;]|%(?:25)?(?:00|2f|3f|23|26|3b|5c))`);
+  }
+  return patterns;
 }
 
 export function buildRiskyContentDispositionPatterns() {

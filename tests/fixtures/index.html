@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local protection fixture</title>
+<h1>Benign browser checks</h1>
+<video muted controls></video>
+<button id="play">Play silent synthetic video</button>
+<button id="history">Same-page history</button>
+<button id="spawn">Open other local origin</button>
+<button id="cached">Fetch cached text</button>
+<button id="copy">Copy plain text</button>
+<a href="/redirect">Local redirect</a>
+<a href="/sample.txt" download>Save harmless text</a>
+<output></output>
+<script>
+const other = location.origin.replace("watch.localhost","player.localhost");
+const out = document.querySelector("output");
+document.querySelector("#play").onclick = async () => {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  const video = document.querySelector("video");
+  video.srcObject = canvas.captureStream(12);
+  setInterval(() => {
+    context.fillStyle = "#136785";
+    context.fillRect(0,0,300,150);
+    context.fillStyle = "#fff";
+    context.fillText("Local fixture " + Math.floor(performance.now()/1000),20,80);
+  },100);
+  await video.play();
+};
+document.querySelector("#history").onclick = () => history.pushState({}, "", "#local");
+document.querySelector("#spawn").onclick = () => window.open(other + "/?child","_blank");
+document.querySelector("#copy").onclick = () => navigator.clipboard.writeText("Local text");
+document.querySelector("#cached").onclick = async () => {
+  out.textContent = await (await fetch("/cached")).text();
+};
+if (!location.search) {
+  for (const sandbox of [false,true]) {
+    const frame = document.createElement("iframe");
+    if (sandbox) frame.sandbox = "allow-scripts";
+    frame.src = other + "/?player";
+    document.body.append(frame);
+  }
+} else if (location.search === "?player") {
+  const nested = document.createElement("iframe");
+  nested.src = "/?nested";
+  document.body.append(nested);
+}
+if (window === window.top) navigator.serviceWorker.register("/worker.js");
+</script>

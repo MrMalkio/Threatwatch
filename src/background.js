@@ -1,3 +1,4 @@
+import { reports } from "./background/reports.js";
 import {
   CONTENT_EVENT_TYPES,
   RISKY_EXTENSIONS
@@ -17,9 +18,11 @@ import {
   PROFILE_SECURITY_FLAGS
 } from "./core/profiles.js";
 import { sanitizeEventType, sanitizeLabel } from "./core/sanitizer.js";
+import { buildRegisteredScripts } from "./core/rules.js";
 import { registerDownloadMonitor } from "./background/download-monitor.js";
 import { appendEvent, clearEvents } from "./background/events.js";
 import {
+  activeProfile,
   bootstrapTabContexts,
   registerNavigationHandlers,
   rememberTabContext
@@ -156,26 +159,24 @@ function contentEventAllowed(profile, type) {
 async function handleContentEvent(message, sender) {
   const sourceUrl = sender.tab?.url || sender.url || "";
   const config = await readConfig();
-  const profile = findProfileForUrl(config, sourceUrl);
+  const profile = await activeProfile(config, sender.tab?.id, sourceUrl);
   if (!profile) return null;
 
   const type = sanitizeEventType(message.event?.type);
   if (!CONTENT_EVENT_TYPES.has(type) || !contentEventAllowed(profile, type)) return null;
 
   const policy = getEffectivePolicy(profile);
-  let action = message.event?.action;
-  if (type === "external-navigation") {
-    action = policy.blockExternalNavigation ? "blocked" : "observed";
-  }
-
+  const page = message.event?.pageSignal === true;
+  const action = page ? "reported" : message.event?.action;
+  const target = message.event?.targetUrl;
   return appendEvent({
     type,
     action,
     profileId: profile.id,
     sourceUrl,
-    targetUrl: message.event?.targetUrl || "",
-    sourceLayer: "content",
-    decisionCandidate: policy.recordDecisionCandidate
+    targetUrl: !page && typeof target === "string" && target.length <= 4096 ? target : "",
+    sourceLayer: page ? "page-unverified" : "content",
+    decisionCandidate: !page && policy.recordDecisionCandidate
   });
 }
 
@@ -191,15 +192,34 @@ async function getStateSnapshot() {
 async function routeMessage(message, sender) {
   await initializeExtension();
 
+  if (message.type === "evidence.tick") return reports(message, sender);
+  if (!["bridge-init", "event"].includes(message.type) &&
+      !sender.url?.startsWith(chrome.runtime.getURL("src/ui/"))) {
+    throw new Error("Open the Threatwatch interface.");
+  }
+  if (message.type.startsWith("reports.")) return reports(message);
   switch (message.type) {
     case "bridge-init": {
       const config = await readConfig();
       const sourceUrl = sender.tab?.url || sender.url || "";
-      const profile = findProfileForUrl(config, sourceUrl);
-      if (sender.tab?.id != null) {
-        rememberTabContext(sender.tab.id, sourceUrl, config).catch(() => undefined);
+      const profile = await activeProfile(config, sender.tab?.id, sourceUrl);
+      // Target only the document that asked. A frame ID may already have navigated.
+      if (profile && sender.documentId && sender.tab?.id != null &&
+          findProfileForUrl(config, sender.url)?.id !== profile.id) {
+        for (const script of buildRegisteredScripts({ ...config, profiles: [profile] })) {
+          chrome.scripting.executeScript({
+            target: {tabId: sender.tab.id, documentIds: [sender.documentId]},
+            world: "MAIN", files: script.js, injectImmediately: true
+          }).catch(() => undefined);
+        }
       }
+      if (profile && sender.frameId === 0 && sender.tab?.id != null) {
+        rememberTabContext(sender.tab.id, sourceUrl, config, profile).catch(() => undefined);
+      }
+      const evidenceEnabled = sender.frameId === 0 && !sender.tab?.incognito && /^https?:/.test(sourceUrl)
+        && (await reports({type:"reports.list", host:new URL(sourceUrl).hostname})).enabled;
       return {
+        evidenceEnabled,
         active: Boolean(profile),
         profile,
         policy: profile ? getEffectivePolicy(profile) : null,
@@ -219,9 +239,10 @@ async function routeMessage(message, sender) {
         readEventStore(),
         readRuntimeState()
       ]);
-      const profile = findProfileForUrl(config, message.url || "", { enabledOnly: false });
+      const configured = findProfileForUrl(config, message.url || "", { enabledOnly: false });
+      const profile = await activeProfile(config, message.tabId, message.url) || configured;
       const events = profile ? eventStore.items.filter((event) => event.profileId === profile.id) : [];
-      return { profile, eventCount: events.length, recentEvents: events.slice(0, 8), runtime };
+      return { profile, inherited: profile?.id !== configured?.id, eventCount: events.length, recentEvents: events.slice(0, 8), runtime };
     }
 
     case "profile.create": {
@@ -331,6 +352,9 @@ async function routeMessage(message, sender) {
   }
 }
 
+chrome.tabs.onRemoved.addListener(tabId => {
+  reports({ type:"session.closed", tabId }).catch(() => undefined);
+});
 registerNavigationHandlers({ readConfig, appendEvent });
 registerDownloadMonitor({ readConfig, appendEvent });
 

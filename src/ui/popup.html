@@ -82,16 +82,52 @@
           </label>
 
           <div class="popup-event-count">
-            <span>Local catches</span>
+            <span>Local events</span>
             <strong id="event-count">0</strong>
           </div>
         </div>
       </div>
     </section>
 
+    <div id="prompt" hidden>
+      <button class="button secondary" id="answer">Review session</button>
+      <button class="button ghost" id="dismiss">Dismiss</button>
+    </div>
+    <details id="report-panel" class="popup-section">
+      <summary>Report or suggest a site · Offline</summary>
+      <div class="stack">
+        <p class="small">Private queue on this device. Nothing is sent or published. Reports cannot change protection.</p>
+        <strong id="report-host"></strong>
+        <label>Type<select id="kind"></select></label>
+        <label>Category<select id="category"></select></label>
+        <label>Optional private note · 240 characters
+          <textarea id="note" maxlength="240" rows="3" autocomplete="off" placeholder="Omit links, titles and personal information"></textarea>
+        </label>
+        <div class="small" id="tier"></div>
+        <button class="button secondary" id="preview">Preview report</button>
+        <div id="review" hidden>
+          <p id="payload"></p>
+          <label><input type="checkbox" id="consent"> I approve storing this report locally.</label>
+          <button class="button primary" id="save-report" disabled>Save locally</button>
+        </div>
+        <div role="status" id="receipt"></div>
+        <details>
+          <summary id="queue-count">Pending reports</summary>
+          <div id="queue"></div>
+        </details>
+        <details>
+          <summary>Local feedback preferences</summary>
+          <p class="small">Optional counters for this hostname include focused time, visits, page changes and media activity. Reload after enabling. Turning counters off erases this site's totals. Prompts appear in the popup after tab closure.</p>
+          <label><input type="checkbox" id="track"> Count activity on this site</label>
+          <label><input type="checkbox" id="prompts"> Ask for feedback in the popup</label>
+          <button class="button danger" id="clear-private">Erase all reports and counters</button>
+        </details>
+      </div>
+    </details>
+    <p class="muted small">Health shows rule sync. Reload open pages after changes. Frame and cached responses may have limited protection. Page reports are unverified.</p>
     <section class="popup-section">
       <div class="popup-section-header">
-        <h2>Latest catches</h2>
+        <h2>Recent events</h2>
         <span class="eyebrow">Local only</span>
       </div>
       <div id="events" class="popup-event-list"></div>
@@ -103,6 +139,6 @@
     </footer>
   </main>
 
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

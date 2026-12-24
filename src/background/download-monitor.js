@@ -1,23 +1,17 @@
+import { correlate } from "./provenance.js";
 import { STORAGE_KEYS } from "../core/constants.js";
 import { findProfileForUrl } from "../core/domain.js";
 import { getEffectivePolicy } from "../core/policy.js";
-import { peekTabContext, readTabContext } from "./navigation.js";
 
 let handlersRegistered = false;
 let cachedConfigPromise = null;
-let cachedConfig = null;
 const containmentByDownloadId = new Map();
 
 function readCachedConfig(readConfig) {
   if (!cachedConfigPromise) {
     cachedConfigPromise = Promise.resolve(readConfig())
-      .then((config) => {
-        cachedConfig = config;
-        return config;
-      })
       .catch((error) => {
         cachedConfigPromise = null;
-        cachedConfig = null;
         throw error;
       });
   }
@@ -27,97 +21,31 @@ function readCachedConfig(readConfig) {
 function invalidateCachedConfig(changes, areaName) {
   if (areaName === "local" && changes[STORAGE_KEYS.config]) {
     cachedConfigPromise = null;
-    cachedConfig = null;
   }
-}
-
-async function candidateSourceUrls(item) {
-  const candidates = [];
-  const add = (value) => {
-    const url = String(value || "");
-    if (url && !candidates.includes(url)) candidates.push(url);
-  };
-
-  add(item.referrer);
-
-  if (!Number.isInteger(item.tabId) || item.tabId < 0) {
-    return candidates;
-  }
-
-  try {
-    add((await readTabContext(item.tabId))?.url);
-  } catch {
-    // The navigation context is an attribution aid, not a dependency.
-  }
-
-  let tab = null;
-  try {
-    tab = await chrome.tabs.get(item.tabId);
-    add(tab.url);
-  } catch {
-    tab = null;
-  }
-
-  if (Number.isInteger(tab?.openerTabId) && tab.openerTabId >= 0) {
-    try {
-      add((await readTabContext(tab.openerTabId))?.url);
-    } catch {
-      // Fall through to the live opener tab.
-    }
-
-    try {
-      add((await chrome.tabs.get(tab.openerTabId)).url);
-    } catch {
-      // The opener may have closed before the download event fired.
-    }
-  }
-
-  return candidates;
 }
 
 async function resolveProtectedContext(item, config) {
-  const sourceUrls = await candidateSourceUrls(item);
-  for (const sourceUrl of sourceUrls) {
-    const profile = findProfileForUrl(config, sourceUrl);
-    if (profile) return { profile, sourceUrl };
+  if (item.byExtensionId) return null;
+  if (item.referrer) {
+    const profile = findProfileForUrl(config, item.referrer);
+    return profile ? { profile, sourceUrl: item.referrer } : null;
   }
-  return null;
+  const match = await correlate(item);
+  if (!match || match.uncertain) return match;
+  const profile = config.profiles.find((p) => p.enabled && p.id === match.profileId);
+  return profile ? { profile, sourceUrl: match.url, tabId: match.tabId } : null;
 }
 
-function scheduleResidualCleanup(downloadId) {
-  for (const delay of [75, 500, 2_000]) {
-    setTimeout(() => {
-      chrome.downloads.removeFile(downloadId).catch(() => undefined);
-    }, delay);
+async function pauseThenCancel(id) {
+  await Promise.allSettled([chrome.downloads.pause(id), chrome.downloads.cancel(id)]);
+  try {
+    const [result] = await chrome.downloads.search({ id });
+    if (result?.state === "interrupted" && result.exists === false) return "cancelled";
+    if (result?.paused) return "paused";
+  } catch {
+    // A cancellation request alone does not establish the outcome.
   }
-}
-
-async function pauseThenCancel(downloadId) {
-  const pausePromise = chrome.downloads.pause(downloadId).catch(() => undefined);
-  const cancelResult = await Promise.allSettled([
-    pausePromise,
-    chrome.downloads.cancel(downloadId)
-  ]);
-
-  const cancellation = cancelResult[1];
-  if (cancellation.status === "rejected") throw cancellation.reason;
-  scheduleResidualCleanup(downloadId);
-}
-
-function preemptivelyPauseKnownProtectedDownload(item) {
-  if (!cachedConfig) return;
-
-  const contextUrl = Number.isInteger(item.tabId) && item.tabId >= 0
-    ? peekTabContext(item.tabId)?.url || ""
-    : "";
-
-  for (const sourceUrl of [item.referrer, contextUrl]) {
-    if (!sourceUrl) continue;
-    const profile = findProfileForUrl(cachedConfig, sourceUrl);
-    if (!profile || !getEffectivePolicy(profile).blockDownloads) continue;
-    chrome.downloads.pause(item.id).catch(() => undefined);
-    return;
-  }
+  return "uncertain";
 }
 
 function notifyTab(item, eventType) {
@@ -133,17 +61,21 @@ async function containDownload(item, dependencies, sourceLayer) {
   const context = await resolveProtectedContext(item, config);
   if (!context) return false;
 
+  if (context.uncertain) {
+    await dependencies.appendEvent({ type: "dangerous-download", action: "uncertain", sourceLayer });
+    return true;
+  }
   const policy = getEffectivePolicy(context.profile);
   if (!policy.blockDownloads) return false;
 
   const eventType = "dangerous-download";
 
-  await pauseThenCancel(item.id);
-  notifyTab(item, eventType);
+  const action = await pauseThenCancel(item.id);
+  if (action === "cancelled") notifyTab(context, eventType);
 
   await dependencies.appendEvent({
     type: eventType,
-    action: "cancelled",
+    action,
     profileId: context.profile.id,
     sourceUrl: context.sourceUrl,
     targetUrl: item.finalUrl || item.url || "",
@@ -161,7 +93,8 @@ function containDownloadOnce(item, dependencies, sourceLayer) {
     .catch(() => false)
     .then((contained) => {
       if (contained) {
-        setTimeout(() => containmentByDownloadId.delete(item.id), 5_000);
+        const expiry = setTimeout(() => containmentByDownloadId.delete(item.id), 5_000);
+        expiry.unref?.();
       } else {
         containmentByDownloadId.delete(item.id);
       }
@@ -194,7 +127,7 @@ export function registerDownloadMonitor({
   chrome.storage.onChanged.addListener(invalidateCachedConfig);
 
   chrome.downloads.onCreated.addListener((item) => {
-    preemptivelyPauseKnownProtectedDownload(item);
+
     containDownloadOnce(item, dependencies, "download-created").catch(() => undefined);
   });
 

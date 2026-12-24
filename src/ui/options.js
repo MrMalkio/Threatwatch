@@ -439,6 +439,7 @@ function renderProfile(profile, metric) {
     event.preventDefault();
     const domain = allowInput.value.trim();
     if (!domain) return;
+    if (!confirm(`Permanently allow navigation from ${profile.domain} to ${domain}, including subdomains? Remove this exception in the watchlist to undo it.`)) return;
     await runMutation("allowlist.add", { profileId: profile.id, domain });
   });
 

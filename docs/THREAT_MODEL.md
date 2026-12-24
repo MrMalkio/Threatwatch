@@ -46,9 +46,9 @@ Registered-guard updates add and verify desired scripts before stale scripts are
 
 Configuration is not persisted until the replacement protection set is ready.
 
-Download blocking remains active when local reporting or residual-file cleanup fails.
+Download blocking remains active when local reporting fails.
 
-When a late download item appears from a protected Strict or Learn context, the extension blocks it regardless of its apparent file type. Filename and MIME classifiers exist to stop common attempts earlier, not to permit an unclassified download.
+When a late download item appears from a protected Strict or Learn context, the extension attempts cancellation when it can attribute the item, regardless of its apparent file type. Filename and MIME classifiers exist to stop common attempts earlier, not to permit an unclassified download.
 
 ## Known gaps
 
