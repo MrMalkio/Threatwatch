@@ -52,7 +52,7 @@ This prevents the extension lists from drifting across the service worker and pa
 
 `src/background/navigation.js` keeps in-memory plus session tab provenance, records navigation attempts, closes spawned tabs, and flags committed escapes.
 
-`src/background/download-monitor.js` preloads configuration, pre-pauses downloads from known protected contexts, resolves source ancestry, pauses and cancels download items, and removes residual files that raced to completion.
+`src/background/download-monitor.js` preloads configuration and requests cancellation for protected referrers or uniquely correlated recent navigations. Browser-reported file state qualifies the event. No file deletion occurs.
 
 ## Page layers
 

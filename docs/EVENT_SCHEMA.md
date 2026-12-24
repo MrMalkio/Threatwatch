@@ -10,11 +10,11 @@ Each stored event uses this shape:
   "severity": "high",
   "action": "cancelled",
   "profileId": "p-uuid",
-  "sourceUrl": "https://protected.example/path",
-  "targetUrl": "https://outside.example/payload.exe",
+  "sourceUrl": "https://protected.example",
+  "targetUrl": "https://outside.example",
   "sourceLayer": "download-created",
   "decisionCandidate": false,
-  "detail": "Blocked or cancelled a download carrying a risky filename, URL, MIME type, or browser danger signal."
+  "detail": "Download signal. Check the recorded action and Chrome downloads for the final state."
 }
 ```
 
@@ -22,7 +22,7 @@ Each stored event uses this shape:
 
 The service worker owns `severity`, allowed `action` values, and `detail`. Content scripts cannot supply arbitrary stored descriptions or severity.
 
-Persisted HTTP and HTTPS URLs lose credentials, queries, and fragments. Non-web URLs retain only their protocol. Malformed input becomes a fixed invalid marker.
+Persisted HTTP and HTTPS URLs lose credentials, paths, queries, and fragments. Non-web URLs retain only their protocol. Malformed input becomes a fixed invalid marker.
 
 ## Event types
 
@@ -39,15 +39,17 @@ Persisted HTTP and HTTPS URLs lose credentials, queries, and fragments. Non-web 
 
 ## Download actions
 
-- `blocked`: stopped by a page or network-adjacent guard before a download item was retained
-- `paused`: paused as a containment step
-- `cancelled`: cancelled through the Chrome downloads API
-- `removed`: a file that raced to completion was removed
-
-Current download-manager events are stored with the terminal `cancelled` action. Residual-file removal retries are best-effort cleanup and do not create extra events.
+- `observed` records an attempt.
+- `reported` marks an unverified page message. Page reports have separate deduplication and a cap of 40 retained records.
+- `blocked` records an isolated click intervention.
+- `paused` indicates Chrome reported a paused item.
+- `cancelled` requires an interrupted item and Chrome reporting no existing file. This is a point-in-time observation.
+- `uncertain` covers ambiguous ownership or an unconfirmed outcome. Check Chrome Downloads.
+- `removed` is historical. The monitor no longer deletes files.
 
 ## Source layers
 
+- `page-unverified`
 - `content`
 - `navigation`
 - `download-created`

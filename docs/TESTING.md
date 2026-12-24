@@ -81,7 +81,7 @@ Expected result: the request is blocked before a completed download is created.
 
 Use a harmless endpoint with an opaque URL and a response that Chrome treats as a download but that does not match the early rules.
 
-Expected result: Threatwatch pauses and cancels the item, removes a completed file if the download wins the race, records one deduplicated event, and leaves protection health at `healthy`.
+Expected result: check actual item state and file existence. Ambiguous ownership must leave unrelated downloads alone. Record any protected file completion as a failed acceptance check.
 
 ### Source ancestry
 
@@ -95,6 +95,12 @@ Expected result: the child is closed under Strict or Learn, the protected source
 - Chrome reports no manifest or service-worker errors.
 - Threatwatch health reads `healthy`.
 - A 20-profile watchlist remains quick to search and edit.
-- Internal video playback still works on the protected test sites.
+- Synthetic local video playback works on the protected fixture.
 - No test download reaches completion.
 - Normal mode permits downloads and does not install Strict-only guards.
+
+## Reproduce the offline checks
+
+Run `npm run check` for the dependency-free checks. For the optional popup simulation install jsdom separately with `npm install --prefix /tmp/tw-ui --ignore-scripts jsdom@26.1.0`, then run `NODE_PATH=/tmp/tw-ui/node_modules node tools/popup-smoke.mjs`. It exercises the popup DOM, background router and local storage mocks. It does not run Chromium.
+
+Run `node tools/fixtures.mjs` from the repository root. Use a disposable sandboxed Chromium 145+ profile. Visit http://watch.localhost:8787/ and add only watch.localhost in Strict. Reload twice for the local service worker. Test the muted canvas video, plain copy, history, popup, redirect, iframe and cached text controls. Compare the top-level player.localhost control on the same port. Inspect nested and sandboxed behavior before and after worker suspension. Check browser-owned prompts without approving device access. Compare Strict, Normal and paused on fresh documents. Verify event layer and timing against browser records, download state and a disposable download directory. Record any missing or extra intervention. No live streaming site or external service is needed.

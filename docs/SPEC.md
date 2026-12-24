@@ -65,17 +65,7 @@ Normal profiles must receive none of these download rules.
 
 ### Download-manager fallback
 
-Any download that still reaches `chrome.downloads` from a protected Strict or Learn context must be contained regardless of apparent file type.
-
-The monitor must:
-
-1. Use cached configuration and in-memory tab provenance for the fastest available pause.
-2. Resolve attribution from referrer, remembered tab context, the live tab, and its opener.
-3. invoke pause and cancel without waiting for one to finish before starting the other.
-4. run from both `downloads.onCreated` and `downloads.onDeterminingFilename`.
-5. remove a file that raced to completion when Chrome exposes one.
-6. notify the originating tab.
-7. persist a sanitized threat event.
+Use a protected referrer or a unique recent HTTP(S) navigation match. Both creation and filename determination can request pause and cancellation. Check Chrome state and file existence, and notify a correlated tab only after confirmation. Never delete a file based on inference. Missing, opaque or ambiguous provenance can leave the fallback unable to intervene.
 
 ## Source-context preservation
 
@@ -88,9 +78,9 @@ Download events use type `dangerous-download` and may carry these actions:
 - `blocked`
 - `paused`
 - `cancelled`
-- `removed`
+- `observed`, `reported` or `uncertain`
 
-The service worker controls severity, action validation, and detail text. URL queries, fragments, credentials, malformed raw input, and non-web payloads must not be persisted.
+The service worker controls severity, action validation, and detail text. URL paths, queries, fragments, credentials, malformed raw input, and non-web payloads must not be persisted.
 
 ## Acceptance checks
 
@@ -105,7 +95,7 @@ The service worker controls severity, action validation, and detail text. URL qu
 - Filename determination remains pending until containment has run.
 - Spawned-tab provenance is available to the download monitor.
 - A visible notice appears for blocked or cancelled downloads.
-- No residual-file cleanup error crashes the worker.
+- No unrelated file is paused, cancelled or removed.
 
 ## Limits
 

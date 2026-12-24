@@ -60,3 +60,13 @@ test("advisories reject malformed, stale, unsigned, revoked, tampered or permiss
   assert.throws(() => check({}));
   assert.equal(check({key:"B"},next).revision,2);
 });
+
+test("vetting holds historical, stale, disputed and merely reachable candidates", async () => {
+  const { reviewCandidate } = await import("../pilot/vetting.js");
+  const record = {host,role:"source",evidence:["brief-1","review-2"],observed:1,retest:day,
+    ownership:"confirmed",availability:"landing",risk:"elevated",status:"reviewed",mode:"strict"};
+  assert.equal(reviewCandidate(record,10),"profile review");
+  for (const patch of [{status:"historical"},{risk:"unknown"},{status:"disputed"},{ownership:"unknown"},
+    {evidence:["one","one"]},{retest:10}]) assert.equal(reviewCandidate({...record,...patch},10),"hold");
+  assert.throws(() => reviewCandidate({...record,url:"private"},10));
+});

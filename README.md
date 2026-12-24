@@ -57,6 +57,12 @@ The theme uses original CSS and local HTML only. It loads no remote fonts, scrip
 
 Normal mode does not install the MAIN-world download, popup, protocol, or clipboard guards.
 
+## Offline review build
+
+Open the toolbar and choose **Report or suggest a site**. Preview and approve a local record, then manage it under **Pending on device**. No upload or publication occurs. Optional focused activity counters and local popup prompts start off. See the [pilot status and release gates](docs/PILOT.md).
+
+The table describes policy intent. Health indicates browser rule synchronization. Reload pages after changes. A page report is unverified and a navigation observation does not prove intervention. Cached responses and early descendant activity need browser validation.
+
 ## Download containment
 
 Threatwatch uses several checkpoints on Strict and Learn profiles:
@@ -65,7 +71,7 @@ Threatwatch uses several checkpoints on Strict and Learn profiles:
 2. Dynamic Declarative Net Request rules block known risky filename extensions before the request is delivered.
 3. Response-header rules block `Content-Disposition: attachment`, risky attachment filenames, dangerous executable MIME types, and forced-download MIME types before Chrome keeps the response body as a download.
 4. The navigation monitor identifies risky top-level download URLs and preserves the protected source context across spawned tabs.
-5. The downloads monitor pre-pauses known protected downloads, runs at both creation and filename determination, cancels the item, and removes a file that raced to completion when Chrome exposes one.
+5. At creation and filename determination the monitor requests pause and cancellation for attributed downloads, checks Chrome’s reported state and abstains on ambiguous ownership. Check Downloads for residual files.
 6. A local notice and threat event record what Threatwatch stopped.
 
 This is browser containment, not antivirus replacement. Chrome extensions cannot promise they will always act before endpoint security, the operating system, another browser extension, or a browser defect.
@@ -177,7 +183,7 @@ Threatwatch/
 
 ## Privacy
 
-Threatwatch 0.4.0 has no telemetry backend. Configuration, watchlist preferences, and threat events stay inside the browser. Persisted threat URLs have credentials, query strings, fragments, control characters, and non-web payloads removed.
+Threatwatch 0.4.0 has no telemetry backend. Configuration, watchlist preferences, and threat events stay inside the browser. Persisted threat URLs have credentials, paths, query strings, fragments, control characters, and non-web payloads removed.
 
 The public-facing policy is [`website/legal/privacy.html`](website/legal/privacy.html).
 
