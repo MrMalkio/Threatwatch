@@ -1,3 +1,4 @@
+import { setupReports } from "./reports.js";
 const elements = {
   health: document.querySelector("#health"),
   domain: document.querySelector("#domain"),
@@ -20,6 +21,7 @@ const elements = {
 
 let activeTab;
 let status;
+let reporting;
 
 async function send(type, payload = {}) {
   const response = await chrome.runtime.sendMessage({ type, ...payload });
@@ -50,6 +52,7 @@ async function load() {
     setMessage("");
     [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab?.url || !/^https?:/i.test(activeTab.url)) {
+      reporting ||= setupReports("", send);
       throw new Error("Threatwatch can protect HTTP and HTTPS pages.");
     }
 
@@ -57,6 +60,7 @@ async function load() {
     elements.domain.textContent = parsed.hostname;
     elements.unprotectedAvatar.textContent = initials(parsed.hostname);
     status = await send("url.status", { url: parsed.origin, tabId: activeTab.id });
+    reporting ||= setupReports(parsed.hostname, send);
     render();
   } catch (error) {
     setMessage(error.message);
@@ -115,6 +119,13 @@ function render() {
     ].filter(Boolean).join(" · ");
 
     item.append(title, target);
+    if (threatEvent.sourceUrl === new URL(activeTab.url).origin) {
+      const button = document.createElement("button");
+      button.className = "button ghost small-button";
+      button.textContent = "Report false positive";
+      button.onclick = () => reporting.falsePositive(threatEvent.type);
+      item.append(button);
+    }
     elements.events.appendChild(item);
   }
 }

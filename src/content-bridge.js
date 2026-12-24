@@ -28,6 +28,16 @@
 
   chrome.runtime.sendMessage({ type: "bridge-init" })
     .then((response) => {
+      if (response?.ok && response.evidenceEnabled && window === window.top) {
+        setInterval(() => {
+          if (document.hidden || !document.hasFocus()) return;
+          const media = document.querySelector("video,audio");
+          chrome.runtime.sendMessage({
+            type:"evidence.tick", host:location.hostname,
+            playing: !!media && !media.paused && !media.ended && media.readyState >= 3
+          }).catch(() => undefined);
+        }, 15000);
+      }
       if (!response?.ok || !response.active || !response.profile || !response.policy) return;
       profile = response.profile;
       policy = response.policy;

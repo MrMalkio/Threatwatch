@@ -1,3 +1,4 @@
+import { reports } from "./background/reports.js";
 import {
   CONTENT_EVENT_TYPES,
   RISKY_EXTENSIONS
@@ -191,10 +192,12 @@ async function getStateSnapshot() {
 async function routeMessage(message, sender) {
   await initializeExtension();
 
+  if (message.type === "evidence.tick") return reports(message, sender);
   if (!["bridge-init", "event"].includes(message.type) &&
       !sender.url?.startsWith(chrome.runtime.getURL("src/ui/"))) {
     throw new Error("Open the Threatwatch interface.");
   }
+  if (message.type.startsWith("reports.")) return reports(message);
   switch (message.type) {
     case "bridge-init": {
       const config = await readConfig();
@@ -213,7 +216,10 @@ async function routeMessage(message, sender) {
       if (profile && sender.frameId === 0 && sender.tab?.id != null) {
         rememberTabContext(sender.tab.id, sourceUrl, config, profile).catch(() => undefined);
       }
+      const evidenceEnabled = sender.frameId === 0 && !sender.tab?.incognito && /^https?:/.test(sourceUrl)
+        && (await reports({type:"reports.list", host:new URL(sourceUrl).hostname})).enabled;
       return {
+        evidenceEnabled,
         active: Boolean(profile),
         profile,
         policy: profile ? getEffectivePolicy(profile) : null,
@@ -346,6 +352,9 @@ async function routeMessage(message, sender) {
   }
 }
 
+chrome.tabs.onRemoved.addListener(tabId => {
+  reports({ type:"session.closed", tabId }).catch(() => undefined);
+});
 registerNavigationHandlers({ readConfig, appendEvent });
 registerDownloadMonitor({ readConfig, appendEvent });
 

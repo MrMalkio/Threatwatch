@@ -1657,3 +1657,12 @@ td {
     transition-duration: 0.001ms !important;
   }
 }
+
+#report-panel, #prompt { overflow-wrap: anywhere; }
+#report-panel summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+#report-panel textarea { width: 100%; background: #111827; color: #fff; padding: 8px; border-radius: 8px; font: inherit; }
+#report-panel input[type=checkbox] { width: auto; min-height: auto; }
+#report-panel label { display: block; margin: 6px 0; }
+#report-panel [hidden], #prompt[hidden] { display: none; }
+#payload, #receipt { white-space: pre-line; font-size: 13px; }
+#answer { white-space: normal; }
