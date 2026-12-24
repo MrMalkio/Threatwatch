@@ -196,5 +196,34 @@ test("already-neutralized overlays continue the loop", () => {
 
 test("content bridge shows a local notice for blocked downloads", () => {
   assert.match(contentBridgeSource, /download-blocked-notice/);
-  assert.match(contentBridgeSource, /Threatwatch blocked a download/);
+  assert.match(contentBridgeSource, /Threatwatch stopped a download action/);
+});
+
+test("clipboard text, items and copy signals reveal no clipboard contents", async () => {
+  const reports = [], writes = [];
+  const clipboard = { writeText: async t => writes.push(t), write: async list => writes.push(list) };
+  let copy;
+  const window = {postMessage: msg => reports.push(msg), addEventListener: (_, f) => { copy = f; }};
+  vm.runInNewContext(fs.readFileSync("src/clipboard-guard.js", "utf8"), {
+    window, navigator:{clipboard}, DOMException
+  });
+  const sample = "Power\u200bShell placeholder";
+  const item = text => ({types:["text/plain"], getType:async () => new Blob([text])});
+  await clipboard.writeText("normal");
+  await clipboard.write([item("ordinary")]);
+  await assert.rejects(clipboard.writeText(sample));
+  await assert.rejects(clipboard.write([item(sample)]));
+  let prevented = false;
+  copy({clipboardData:{getData:() => sample, clearData() {}}, preventDefault(){ prevented = true; }});
+  assert.ok(prevented);
+  assert.equal(writes.length, 2);
+  assert.equal(reports.length, 3);
+  assert.doesNotMatch(JSON.stringify(reports), /placeholder/);
+});
+
+test("page signals cannot assert a browser cancellation", async () => {
+  const { normalizeEvent } = await import("../src/background/events.js");
+  const event = normalizeEvent({type:"dangerous-download", action:"cancelled", sourceLayer:"page-unverified"});
+  assert.equal(event.action, "reported");
+  assert.match(event.detail, /Unverified/);
 });

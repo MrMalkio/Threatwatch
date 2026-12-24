@@ -56,7 +56,7 @@ async function load() {
     const parsed = new URL(activeTab.url);
     elements.domain.textContent = parsed.hostname;
     elements.unprotectedAvatar.textContent = initials(parsed.hostname);
-    status = await send("url.status", { url: activeTab.url });
+    status = await send("url.status", { url: parsed.origin, tabId: activeTab.id });
     render();
   } catch (error) {
     setMessage(error.message);
@@ -80,7 +80,7 @@ function render() {
     elements.enabled.checked = profile.enabled;
     elements.mode.value = profile.mode;
     elements.eventCount.textContent = String(status.eventCount || 0);
-    elements.profileState.textContent = profile.enabled ? "Under watch" : "Watch paused";
+    elements.profileState.textContent = profile.enabled ? (status.inherited ? "Retained after exit" : "Configured") : "Watch paused";
     elements.profileState.className = `popup-state-label${profile.enabled ? "" : " off-watch"}`;
   }
 
@@ -92,9 +92,9 @@ function render() {
     screen.className = "empty-screen";
     screen.setAttribute("aria-hidden", "true");
     const title = document.createElement("strong");
-    title.textContent = "No catches on this channel";
+    title.textContent = "No recent events";
     const note = document.createElement("span");
-    note.textContent = "Threatwatch will show recent interventions here.";
+    note.textContent = "Threatwatch will show recent signals here.";
     empty.append(screen, title, note);
     elements.events.appendChild(empty);
     return;
@@ -109,8 +109,10 @@ function render() {
 
     const target = document.createElement("div");
     target.className = "muted small";
-    target.textContent = threatEvent.targetUrl ||
-      new Date(threatEvent.timestamp).toLocaleString();
+    target.textContent = [
+      threatEvent.sourceLayer, threatEvent.severity, new Date(threatEvent.timestamp).toLocaleString(),
+      threatEvent.sourceUrl, threatEvent.targetUrl, threatEvent.detail
+    ].filter(Boolean).join(" · ");
 
     item.append(title, target);
     elements.events.appendChild(item);
