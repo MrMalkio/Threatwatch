@@ -157,6 +157,7 @@ function render() {
   renderHealth();
   renderStats();
   renderProfiles();
+  renderPresets();
   renderBlockedDomains();
   renderEvents();
 }
@@ -518,6 +519,33 @@ function renderProfiles() {
     ui.profiles.appendChild(
       renderProfile(profile, metrics.get(profile.id) || { count: 0, latest: 0, high: 0 })
     );
+  }
+}
+
+function renderPresets() {
+  const { version, entries } = snapshot.catalog;
+  byId("preset-version").textContent = `Offline catalog v${version}`;
+  const list = byId("presets");
+  list.replaceChildren();
+  for (const preset of entries) {
+    const card = element("section", { className: "stack" });
+    const add = element("button", {
+      type: "button", className: "button secondary",
+      text: preset.reason || `Add ${preset.label} · ${preset.mode}`
+    });
+    add.disabled = Boolean(preset.reason);
+    add.addEventListener("click", () => {
+      add.disabled = true;
+      runMutation("preset.add", { domain: preset.domain, version }, "Preset added. Reload open pages.");
+    });
+    card.append(
+      element("strong", { text: preset.domain }),
+      element("span", { className: "muted small", text: `${preset.source} · ${preset.status}` }),
+      element("span", { className: "muted small", text: preset.verifiedOn
+        ? `Profile last verified ${preset.verifiedOn}` : "No profile verification date" }),
+      add
+    );
+    list.append(card);
   }
 }
 

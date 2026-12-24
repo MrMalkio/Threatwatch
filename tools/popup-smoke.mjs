@@ -21,7 +21,7 @@ const runtime = {
   getURL: path => "chrome-extension://unit/" + path,
   sendMessage: msg => new Promise(resolve => runtime.onMessage.run(msg, {url:runtime.getURL("src/ui/popup.html")}, resolve))
 };
-const setting = { set:async () => {} };
+const setting = { set:async () => {}, clear:async () => {} };
 global.chrome = {
   runtime,
   tabs:{query:async () => [tab], onRemoved:hook()},
@@ -29,7 +29,7 @@ global.chrome = {
   downloads:{onCreated:hook(), onDeterminingFilename:hook()},
   storage:{local:area, session:area, onChanged:hook()},
   contentSettings:{notifications:setting,popups:setting,automaticDownloads:setting},
-  scripting:{getRegisteredContentScripts:async () => scripts, registerContentScripts:async items => scripts.push(...items)},
+  scripting:{unregisterContentScripts:async ({ids}) => { scripts = scripts.filter(s => !ids.includes(s.id)); }, getRegisteredContentScripts:async () => scripts, registerContentScripts:async items => scripts.push(...items)},
   declarativeNetRequest:{isRegexSupported:async () => ({isSupported:true}), getDynamicRules:async () => [], updateDynamicRules:async () => {}}
 };
 await import("../src/background.js");
@@ -66,3 +66,28 @@ $("protect").click();
 await tick();
 assert.equal($("profile-state").textContent, "Configured", $("message").textContent);
 console.log("Popup and background mock passed, four report flows, deletion and protection");
+
+// Exercise the options document against the same mocked extension worker.
+const options = new JSDOM(readFileSync("src/ui/options.html", "utf8"));
+global.document = options.window.document;
+global.Node = options.window.Node;
+runtime.sendMessage = msg => new Promise(resolve =>
+  runtime.onMessage.run(msg, {url:runtime.getURL("src/ui/options.html")}, resolve));
+const {config} = await runtime.sendMessage({type:"state.get"});
+const [paused, removed] = config.profiles;
+assert.ok((await runtime.sendMessage({type:"profile.update",profileId:paused.id,patch:{enabled:false}})).ok);
+assert.ok((await runtime.sendMessage({type:"profile.delete",profileId:removed.id})).ok);
+await import("../src/ui/options.js");
+await tick();
+const buttons = () => [...$("presets").querySelectorAll("button")];
+assert.match($("presets").textContent,/unverified/);
+assert.equal($("presets").querySelectorAll("a").length,0);
+assert.equal(buttons()[0].disabled,true);
+assert.equal(buttons()[1].disabled,false);
+buttons()[1].click();
+await tick();
+const result = await runtime.sendMessage({type:"state.get"});
+assert.equal(result.config.profiles.find(p => p.id === paused.id).enabled,false);
+assert.equal(result.config.profiles.filter(p => p.domain === removed.domain).length,1);
+assert.ok(buttons().every(button => button.disabled));
+console.log("Options preset Add, paused state and duplicate prevention passed");
