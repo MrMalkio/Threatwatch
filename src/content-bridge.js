@@ -23,6 +23,15 @@
   const signals = new Map();
   let walker;
   let scanText = "";
+  let lastOverlay;
+  let exception;
+  function reblock() {
+    if (!exception) return;
+    clearTimeout(exception.timer);
+    exception.element.style.setProperty("pointer-events", "none", "important");
+    exception = null;
+  }
+  window.addEventListener("pagehide", reblock);
   let downloadNoticeHost = null;
   let downloadNoticeTimer = null;
 
@@ -56,7 +65,22 @@
     report({ type: message.type, pageSignal: true });
   });
 
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type === "overlay-once" && sender.url === chrome.runtime.getURL("src/ui/popup.html")) {
+      if (message.id === exception?.id && message.undo) {
+        reblock();
+        respond({ok:true});
+      } else if (!message.undo && !exception && lastOverlay?.id === message.id && lastOverlay.element.isConnected) {
+        const { element, value, priority } = lastOverlay;
+        exception = { ...lastOverlay, until:Date.now()+10000, timer:setTimeout(reblock, 10000) };
+        lastOverlay = null;
+        element.style.setProperty("pointer-events", value, priority);
+        respond({ok:true, until:exception.until});
+      } else {
+        respond({ok:false});
+      }
+      return;
+    }
     if (message?.type === "download-blocked-notice") {
       showDownloadBlockedNotice();
     }
@@ -72,6 +96,11 @@
   }
 
   function handleClick(event) {
+    if (exception && event.isTrusted && event.composedPath().includes(exception.element)) {
+      const expired = Date.now() >= exception.until;
+      reblock();
+      if (expired) return stopEvent(event);
+    }
     if (policy.scanOverlays && event.isTrusted && scanOverlays(event.composedPath().slice(0, 12))) {
       stopEvent(event);
       return;
@@ -233,7 +262,8 @@
     for (let index = 0; index < scanLimit; index += 1) {
       const element = elements[index];
       if (element.nodeType !== 1 || element.closest("button,dialog,video,audio,input,select,[role=dialog],[role=button]")) continue;
-      if (element.dataset?.threatwatchNeutralized) continue;
+      if (element === exception?.element) continue;
+      if (element.dataset?.threatwatchNeutralized && element.style.pointerEvents === "none") continue;
       if (element.closest?.("[data-threatwatch-ui='true']")) continue;
 
       let style;
@@ -252,9 +282,17 @@
       const opacity = Number.parseFloat(style.opacity || "1");
       if (!Number.isFinite(zIndex) || zIndex < 500 || opacity > 0.08) continue;
       intercepted = true;
+      const original = {
+        element, value:element.style.getPropertyValue("pointer-events"),
+        priority:element.style.getPropertyPriority("pointer-events")
+      };
       element.dataset.threatwatchNeutralized = "true";
       element.style.setProperty("pointer-events", "none", "important");
-      report({ type: "click-overlay", action: "neutralized" });
+      report({ type: "click-overlay", action: "neutralized" }).then(response => {
+        if (response?.event?.id && window === window.top && response.event.id !== lastOverlay?.id) {
+          lastOverlay = { ...original, id:response.event.id };
+        }
+      });
     }
     return intercepted;
   }
@@ -296,6 +334,6 @@
   }
 
   function report(event) {
-    chrome.runtime.sendMessage({ type: "event", event }).catch(() => undefined);
+    return chrome.runtime.sendMessage({ type: "event", event }).catch(() => undefined);
   }
 })();

@@ -186,7 +186,7 @@ test("ClickFix warning state does not stop future scans", () => {
 test("already-neutralized overlays continue the loop", () => {
   assert.match(
     contentBridgeSource,
-    /if \(element\.dataset\?\.threatwatchNeutralized\) continue;/
+    /if \(element\.dataset\?\.threatwatchNeutralized && element\.style\.pointerEvents === "none"\) continue;/
   );
   assert.doesNotMatch(
     contentBridgeSource,
@@ -226,4 +226,50 @@ test("page signals cannot assert a browser cancellation", async () => {
   const event = normalizeEvent({type:"dangerous-download", action:"cancelled", sourceLayer:"page-unverified"});
   assert.equal(event.action, "reported");
   assert.match(event.detail, /Unverified/);
+});
+
+test("overlay override is top-document local, single use, undoable and short-lived", async () => {
+  for (const end of ["timeout","click","undo"]) {
+    const handlers = {};
+    const window = { addEventListener() {}, innerWidth:800, innerHeight:600 };
+    window.top = window;
+    const document = { addEventListener(name, fn) {handlers[name]=fn;}, documentElement:{} };
+    const popup = "chrome-extension://unit/src/ui/popup.html";
+    const runtime = {
+      getURL: () => popup,
+      sendMessage: async msg => msg.type === "bridge-init"
+        ? {ok:true,active:true,profile:{},policy:{scanOverlays:true}} : {event:{id:"unique"}},
+      onMessage:{addListener(fn){handlers.message=fn;}}
+    };
+    const style = {
+      pointerEvents:"auto", getPropertyValue() {return this.pointerEvents;},
+      getPropertyPriority:() => "", setProperty(_, value){this.pointerEvents=value;}
+    };
+    const element = { nodeType:1, dataset:{}, isConnected:true, style, closest:()=>null,
+      getBoundingClientRect:()=>({width:800,height:600}) };
+    vm.runInNewContext(contentBridgeSource,{
+      chrome:{runtime}, window, document, MutationObserver:class { observe() {} },
+      getComputedStyle:()=>({...style,position:"fixed",zIndex:"999",opacity:"0.01"}),
+      clearTimeout(){}, setTimeout(fn,ms){if(ms===10000) handlers.expire=fn;}
+    });
+    await new Promise(resolve=>setImmediate(resolve));
+    const click = {isTrusted:true,composedPath:()=>[element],preventDefault(){},stopPropagation(){},stopImmediatePropagation(){}};
+    handlers.click(click);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(style.pointerEvents,"none");
+    const allow = (id, undo = false) => {
+      let response;
+      handlers.message({type:"overlay-once",id,undo},{url:popup},r=>{response=r;});
+      return response.ok;
+    };
+    assert.equal(allow("wrong"),false);
+    assert.ok(allow("unique"));
+    assert.equal(style.pointerEvents,"auto");
+    assert.equal(allow("unique"),false);
+    if (end === "click") handlers.click(click);
+    if (end === "timeout") handlers.expire();
+    if (end === "undo") assert.ok(allow("unique",true));
+    assert.equal(style.pointerEvents,"none");
+    assert.equal(allow("unique"),false);
+  }
 });

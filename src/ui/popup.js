@@ -125,6 +125,28 @@ function render() {
       button.textContent = "Report false positive";
       button.onclick = () => reporting.falsePositive(threatEvent.type);
       item.append(button);
+      if (threatEvent.type === "click-overlay" && threatEvent.sourceLayer === "content") {
+        const once = document.createElement("button");
+        once.className = "button ghost small-button";
+        once.textContent = "Allow one overlay click · 10 seconds";
+        let undo = false;
+        once.onclick = async () => {
+          if (!undo && !confirm("An invisible overlay may redirect your click. Allow one click on this element for up to ten seconds?")) return;
+          once.disabled = true;
+          const result = await chrome.tabs.sendMessage(activeTab.id, {
+            type:"overlay-once", id:threatEvent.id, undo
+          }, {frameId:0}).catch(() => null);
+          if (!result?.ok || undo) {
+            once.textContent = result?.ok ? "Undo complete" : "Overlay unavailable";
+            return;
+          }
+          undo = true;
+          once.disabled = false;
+          once.textContent = "Undo · expires " + new Date(result.until).toLocaleTimeString();
+          setTimeout(() => { once.disabled = true; once.textContent = "Expired"; }, 10000);
+        };
+        item.append(once);
+      }
     }
     elements.events.appendChild(item);
   }
